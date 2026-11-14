@@ -2,7 +2,8 @@ defmodule Ecto.Adapters.SQLite3 do
   @moduledoc """
   Adapter module for SQLite3.
 
-  It uses `Exqlite` for communicating to the database.
+  It uses `Exqlite` for communicating to the database, unless the `:driver`
+  option selects another driver (see `Ecto.Adapters.SQLite3.Driver`).
 
   ## Options
 
@@ -11,6 +12,9 @@ defmodule Ecto.Adapters.SQLite3 do
 
   ### Provided options
 
+    * `:driver` - The module that implements `Ecto.Adapters.SQLite3.Driver`.
+      Defaults to `Ecto.Adapters.SQLite3.Driver.Exqlite`. The other options
+      below are those of the default driver.
     * `:database` - The path to the database. In memory is allowed. You can use
       `:memory` or `":memory:"` to designate that.
     * `:default_transaction_mode` - one of `:deferred` (default), `:immediate`, or
@@ -248,66 +252,70 @@ defmodule Ecto.Adapters.SQLite3 do
   use Ecto.Adapters.SQL,
     driver: :exqlite
 
+  # Ecto SQL 3.15 and earlier define these callbacks without marking them
+  # overridable.
+  for callback <- [init: 1, transaction: 3, in_transaction?: 1, rollback: 2],
+      !Module.overridable?(__MODULE__, callback) do
+    Module.make_overridable(__MODULE__, [callback])
+  end
+
   @behaviour Ecto.Adapter.Storage
   @behaviour Ecto.Adapter.Structure
 
   alias Ecto.Adapters.SQLite3.Codec
+  alias Ecto.Adapters.SQLite3.Driver
 
-  @impl Ecto.Adapter.Storage
-  def storage_down(options) do
-    db_path = Keyword.fetch!(options, :database)
+  @impl Ecto.Adapter
+  def init(config) do
+    driver = Driver.from_config(config)
+    {:ok, child_spec, meta} = super(config)
+    opts = Keyword.put(meta.opts, :driver, driver)
+    {:ok, child_spec, Map.merge(meta, %{driver: driver, opts: opts})}
+  end
 
-    case File.rm(db_path) do
-      :ok ->
-        File.rm(db_path <> "-shm")
-        File.rm(db_path <> "-wal")
-        :ok
-
-      _otherwise ->
-        {:error, :already_down}
-    end
+  @impl Ecto.Adapter
+  def ensure_all_started(config, type) do
+    Application.ensure_all_started(Driver.from_config(config).otp_app(), type)
   end
 
   @impl Ecto.Adapter.Storage
-  def storage_status(options) do
-    db_path = Keyword.fetch!(options, :database)
-
-    if File.exists?(db_path) do
-      :up
-    else
-      :down
-    end
-  end
+  def storage_down(options), do: storage(:storage_down, options)
 
   @impl Ecto.Adapter.Storage
-  def storage_up(options) do
-    database = Keyword.get(options, :database)
-    pool_size = Keyword.get(options, :pool_size)
+  def storage_status(options), do: storage(:storage_status, options)
 
-    cond do
-      is_nil(database) ->
-        raise ArgumentError,
-              """
-              No SQLite database path specified. Please check the configuration for your Repo.
-              Your config/*.exs file should have something like this in it:
+  @impl Ecto.Adapter.Storage
+  def storage_up(options), do: storage(:storage_up, options)
 
-                config :my_app, MyApp.Repo,
-                  adapter: Ecto.Adapters.SQLite3,
-                  database: "/path/to/sqlite/database"
-              """
+  defp storage(operation, options) do
+    driver = Driver.from_config(options)
 
-      File.exists?(database) ->
-        {:error, :already_up}
+    with :ok <- start_driver(driver), do: apply(driver, operation, [options])
+  end
 
-      database == ":memory:" && pool_size != 1 ->
-        raise ArgumentError, """
-        In memory databases must have a pool_size of 1
-        """
+  defp start_driver(driver) do
+    with {:ok, _} <- Application.ensure_all_started(driver.otp_app()), do: :ok
+  end
 
-      true ->
-        {:ok, state} = Exqlite.Connection.connect(options)
-        :ok = Exqlite.Connection.disconnect(:normal, state)
-    end
+  @impl Ecto.Adapter.Transaction
+  def transaction(%{driver: driver} = meta, opts, fun) do
+    if function_exported?(driver, :transaction, 4),
+      do: driver.transaction(meta, opts, fun, &super/3),
+      else: super(meta, opts, fun)
+  end
+
+  @impl Ecto.Adapter.Transaction
+  def rollback(%{driver: driver} = meta, value) do
+    if function_exported?(driver, :rollback, 3),
+      do: driver.rollback(meta, value, &super/2),
+      else: super(meta, value)
+  end
+
+  @impl Ecto.Adapter.Transaction
+  def in_transaction?(%{driver: driver} = meta) do
+    if function_exported?(driver, :in_transaction?, 2),
+      do: driver.in_transaction?(meta, &super/1),
+      else: super(meta)
   end
 
   @impl Ecto.Adapter.Migration

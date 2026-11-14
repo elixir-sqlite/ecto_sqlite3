@@ -4,6 +4,7 @@ defmodule Ecto.Adapters.SQLite3.Connection do
   @behaviour Ecto.Adapters.SQL.Connection
 
   alias Ecto.Adapters.SQL
+  alias Ecto.Adapters.SQLite3.Driver
   alias Ecto.Migration.Constraint
   alias Ecto.Migration.Index
   alias Ecto.Migration.Reference
@@ -18,7 +19,7 @@ defmodule Ecto.Adapters.SQLite3.Connection do
 
   @parent_as __MODULE__
 
-  defp default_opts(opts) do
+  defp default_opts(Driver.Exqlite, opts) do
     opts
     |> Keyword.put_new(:journal_mode, :wal)
     |> Keyword.put_new(:cache_size, -64_000)
@@ -26,68 +27,53 @@ defmodule Ecto.Adapters.SQLite3.Connection do
     |> Keyword.put_new(:pool_size, 5)
   end
 
+  defp default_opts(_driver, opts), do: opts
+
   def start_link(opts) do
-    opts = default_opts(opts)
-    DBConnection.start_link(Exqlite.Connection, opts)
+    driver = Driver.from_config(opts)
+    DBConnection.start_link(driver.connection_module(), default_opts(driver, opts))
   end
 
   @impl true
   def child_spec(options) do
     {:ok, _} = Application.ensure_all_started(:db_connection)
-    options = default_opts(options)
-    DBConnection.child_spec(Exqlite.Connection, options)
+    driver = Driver.from_config(options)
+    DBConnection.child_spec(driver.connection_module(), default_opts(driver, options))
   end
 
   @impl true
   def prepare_execute(conn, name, sql, params, options) do
-    query = Exqlite.Query.build(name: name, statement: sql)
+    {driver, options} = query_options(options)
+    query = driver.query(name, sql)
 
-    case DBConnection.prepare_execute(conn, query, params, options) do
-      {:ok, _, _} = ok -> ok
-      {:error, %Exqlite.Error{}} = error -> error
-      {:error, err} -> raise err
-    end
+    DBConnection.prepare_execute(conn, query, params, options)
   end
 
   @impl true
-  def execute(conn, %Exqlite.Query{ref: ref} = cached, params, options)
-      when ref != nil do
-    DBConnection.execute(conn, cached, params, options)
-  end
-
-  def execute(
-        conn,
-        %Exqlite.Query{statement: statement, ref: nil},
-        params,
-        options
-      ) do
-    execute(conn, statement, params, options)
-  end
-
   def execute(conn, sql, params, options) when is_binary(sql) or is_list(sql) do
-    query = Exqlite.Query.build(name: "", statement: IO.iodata_to_binary(sql))
+    {driver, options} = query_options(options)
+    query = driver.query("", IO.iodata_to_binary(sql))
 
     case DBConnection.prepare_execute(conn, query, params, options) do
-      {:ok, %Exqlite.Query{}, result} -> {:ok, result}
-      {:error, %Exqlite.Error{}} = error -> error
-      {:error, err} -> raise err
+      {:ok, _query, result} -> {:ok, result}
+      {:error, _} = error -> error
     end
   end
 
-  def execute(conn, query, params, options) do
-    case DBConnection.execute(conn, query, params, options) do
-      {:ok, _} = ok -> ok
-      {:error, %ArgumentError{} = err} -> {:reset, err}
-      {:error, %Exqlite.Error{}} = error -> error
-      {:error, err} -> raise err
-    end
+  def execute(conn, %{statement: statement} = cached, params, options) do
+    {driver, options} = query_options(options)
+
+    if driver.prepared?(cached),
+      do: DBConnection.execute(conn, cached, params, options),
+      else: execute(conn, statement, params, options)
   end
 
   @impl true
   def query(conn, sql, params, options) do
-    query = Exqlite.Query.build(statement: IO.iodata_to_binary(sql))
+    {driver, options} = query_options(options)
+    query = driver.query(nil, IO.iodata_to_binary(sql))
 
-    case DBConnection.execute(conn, query, params, options) do
+    case execute_query(driver, conn, query, params, options) do
       {:ok, _, result} -> {:ok, result}
       other -> other
     end
@@ -100,8 +86,32 @@ defmodule Ecto.Adapters.SQLite3.Connection do
 
   @impl true
   def stream(conn, sql, params, options) do
-    query = Exqlite.Query.build(statement: sql)
-    DBConnection.stream(conn, query, params, options)
+    {driver, options} = query_options(options)
+    query = driver.query(nil, sql)
+
+    if prepares_on_execute?(driver),
+      do: DBConnection.stream(conn, query, params, options),
+      else: DBConnection.prepare_stream(conn, query, params, options)
+  end
+
+  defp execute_query(driver, conn, query, params, options) do
+    if prepares_on_execute?(driver),
+      do: DBConnection.execute(conn, query, params, options),
+      else: DBConnection.prepare_execute(conn, query, params, options)
+  end
+
+  # Exqlite.Connection prepares the statement in handle_execute/4 and
+  # handle_declare/4, so preparing it first would prepare it twice.
+  defp prepares_on_execute?(driver), do: driver == Driver.Exqlite
+
+  defp query_options(options) do
+    # Ecto SQL appends the repo's options after the per-query options.
+    driver =
+      options
+      |> Keyword.get_values(:driver)
+      |> List.last(Driver.Exqlite)
+
+    {driver, Keyword.put(options, :driver, driver)}
   end
 
   # we want to return the name of the underlying index that caused
@@ -135,26 +145,26 @@ defmodule Ecto.Adapters.SQLite3.Connection do
 
   @impl true
   def to_constraints(
-        %Exqlite.Error{message: "UNIQUE constraint failed: index " <> constraint},
+        %{message: "UNIQUE constraint failed: index " <> constraint},
         _opts
       ) do
     [unique: String.trim(constraint, ~s('))]
   end
 
   def to_constraints(
-        %Exqlite.Error{message: "UNIQUE constraint failed: " <> constraint},
+        %{message: "UNIQUE constraint failed: " <> constraint},
         _opts
       ) do
     [unique: constraint_name_hack(constraint)]
   end
 
-  def to_constraints(%Exqlite.Error{message: "FOREIGN KEY constraint failed"}, _opts) do
+  def to_constraints(%{message: "FOREIGN KEY constraint failed"}, _opts) do
     # unfortunately we have no other date from SQLite
     [foreign_key: nil]
   end
 
   def to_constraints(
-        %Exqlite.Error{message: "CHECK constraint failed: " <> name},
+        %{message: "CHECK constraint failed: " <> name},
         _opts
       ) do
     [check: name]
@@ -347,7 +357,7 @@ defmodule Ecto.Adapters.SQLite3.Connection do
     type = Keyword.get(opts, :type, :query_plan)
 
     case query(conn, build_explain_query(query, type), params, opts) do
-      {:ok, %Exqlite.Result{} = result} ->
+      {:ok, %{columns: _, rows: _} = result} ->
         case type do
           :query_plan -> {:ok, format_query_plan_explain(result)}
           :instructions -> {:ok, SQL.format_table(result)}

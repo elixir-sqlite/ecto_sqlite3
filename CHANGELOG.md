@@ -7,6 +7,12 @@ project adheres to [Semantic Versioning][semver].
 
 ## Unreleased
 
+- added: A `:driver` repo option and the `Ecto.Adapters.SQLite3.Driver` behaviour, to run queries through a SQLite driver other than exqlite. `Ecto.Adapters.SQLite3.Driver.Exqlite` is the default.
+- changed: Accept any driver's results and errors by their shape: results with `:columns`, `:rows` and `:num_rows`, and exceptions with a `:message`.
+- changed: Return every driver error to Ecto SQL, as Ecto SQL's other adapters do. The adapter used to raise errors other than `Exqlite.Error` itself; Ecto SQL raises them now.
+- changed: `storage_up/1`, `storage_down/1` and `storage_status/1` start the driver's OTP application before calling the driver.
+- added: A driver may run transactions, through its optional `transaction/4`, `rollback/3` and `in_transaction?/2` callbacks.
+
 ## v0.27.0
 
 - fixed: Generate SQL for joins on Ecto 3.15, where `JoinExpr.on` is a `BooleanExpr`.
