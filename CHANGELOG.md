@@ -7,6 +7,7 @@ project adheres to [Semantic Versioning][semver].
 
 ## Unreleased
 
+- fixed: Generate SQL for joins on Ecto 3.15, where `JoinExpr.on` is a `BooleanExpr`.
 - changed: Column collation in migrations uses Ecto SQL's `:collation` option. `:collate` is still accepted by the adapter.
 
 ## v0.26.0

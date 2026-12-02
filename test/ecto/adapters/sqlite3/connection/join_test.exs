@@ -286,6 +286,18 @@ defmodule Ecto.Adapters.SQLite3.Connection.JoinTest do
              ~s{INNER JOIN "schema2" AS s2 ON 1} == all(query)
   end
 
+  test "join keeps conditions from an interpolated query" do
+    inner = from(s in Schema2, where: s.z > 10)
+
+    query =
+      from(p in Schema, join: q in ^inner, on: p.x == q.z, select: true)
+      |> plan()
+
+    assert ~s{SELECT 1 FROM "schema" AS s0 } <>
+             ~s{INNER JOIN "schema2" AS s1 ON (s1."z" > 10) AND (s0."x" = s1."z")} ==
+             all(query)
+  end
+
   describe "query interpolation parameters" do
     test "self join on subquery" do
       subquery = select(Schema, [r], %{x: r.x, y: r.y})

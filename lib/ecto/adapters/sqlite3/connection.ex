@@ -866,9 +866,9 @@ defmodule Ecto.Adapters.SQLite3.Connection do
       end)
 
     wheres =
-      for %JoinExpr{on: %QueryExpr{expr: value} = query_expr} <- joins,
+      for %JoinExpr{on: %{expr: value} = on} <- joins,
           value != true,
-          do: query_expr |> Map.put(:__struct__, BooleanExpr) |> Map.put(:op, :and)
+          do: on |> Map.put(:__struct__, BooleanExpr) |> Map.put(:op, :and)
 
     {[?\s, prefix, ?\s | froms], wheres}
   end
@@ -878,7 +878,7 @@ defmodule Ecto.Adapters.SQLite3.Connection do
   def join(%{joins: joins} = query, sources) do
     Enum.map(joins, fn
       %JoinExpr{
-        on: %QueryExpr{expr: expression},
+        on: %{expr: expression},
         qual: qual,
         ix: ix,
         source: source

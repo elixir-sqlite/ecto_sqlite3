@@ -148,6 +148,18 @@ defmodule Ecto.Adapters.SQLite3.Connection.UpdateAllTest do
     assert update_all(query) == ~s{UPDATE "first"."schema" AS s0 SET "x" = 0}
   end
 
+  test "update all keeps conditions from an interpolated join query" do
+    inner = from(s in Schema2, where: s.z > 10)
+
+    query =
+      from(m in Schema, join: x in ^inner, on: m.x == x.z, update: [set: [x: 0]])
+      |> plan(:update_all)
+
+    assert ~s{UPDATE "schema" AS s0 SET "x" = 0 } <>
+             ~s{FROM "schema2" AS s1 } <>
+             ~s{WHERE ((s1."z" > 10) AND (s0."x" = s1."z"))} == update_all(query)
+  end
+
   test "update all with left join" do
     query =
       from(m in Schema)
