@@ -162,18 +162,16 @@ defmodule Ecto.Adapters.SQLite3 do
   SQLite3 supports specifying check constraints on the table or on the column definition.
   Table-alter time check constraints are supported since SQLite 3.53.0.
 
-  Adding a constraint via `Ecto.Migration.constraint/3` is recommended for new projects.
-  Note that SQLite's `ADD CONSTRAINTS` verifies existing rows with `WHERE (check) IS NOT TRUE`,
-  so make sure your check is NULL-safe.
+  Add a constraint with `Ecto.Migration.constraint/3`:
 
-  As an adapter-specific extension, the old way of adding column-level constraints is still
-  available:
+      create constraint(:accounts, :email_not_example, check: "email != 'test@example.com'")
 
-      add :email, :string, check: %{name: "test_constraint", expr: "email != 'test@example.com'"}
+  Ecto SQL 3.15 rejects unknown options to `add/3`, including the old column
+  option `:check`. SQLite's `ADD CONSTRAINT` verifies existing rows with
+  `WHERE (check) IS NOT TRUE`, so make sure the check is NULL-safe.
 
-  Note that column-level constraints are slightly different than table-level constraints,
-  since `DROP COLUMN` can drop column-level constraints but not table-level constraints.
-  Drop the constraint first before dropping the column in those cases.
+  A table constraint is not dropped when its column is dropped. Drop the
+  constraint before dropping the column.
 
   ### Handling foreign key constraints in changesets
 

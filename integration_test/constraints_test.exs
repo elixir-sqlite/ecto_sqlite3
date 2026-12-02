@@ -13,8 +13,10 @@ defmodule Ecto.Integration.ConstraintsTest do
       create @table do
         add :price, :integer
         add :fromm, :integer
-        add :too, :integer, check: %{name: "cannot_overlap", expr: "fromm < too"}
+        add :too, :integer
       end
+
+      create constraint(:constraints_test, "cannot_overlap", check: "fromm < too")
     end
   end
 
