@@ -1615,7 +1615,7 @@ defmodule Ecto.Adapters.SQLite3.Connection do
     default = Keyword.fetch(opts, :default)
     null = Keyword.get(opts, :null)
     pk = table.primary_key != :composite and Keyword.get(opts, :primary_key, false)
-    collate = Keyword.get(opts, :collate)
+    collate = Keyword.get(opts, :collation) || Keyword.get(opts, :collate)
     check = Keyword.get(opts, :check)
 
     [

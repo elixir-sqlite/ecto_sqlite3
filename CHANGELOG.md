@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning][semver].
 
 ## Unreleased
 
+- changed: Column collation in migrations uses Ecto SQL's `:collation` option. `:collate` is still accepted by the adapter.
+
 ## v0.26.0
 
 - changed: Bump minimum version of exqlite to `~> 0.40`.

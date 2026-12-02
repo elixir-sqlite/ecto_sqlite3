@@ -147,7 +147,7 @@ defmodule Ecto.Adapters.SQLite3 do
   However, for equality comparison, case sensitivity is always _on_.
   If you want to make a column not be case sensitive, for email storage for example, you
   can make it case insensitive by using the [`COLLATE NOCASE`][6] option in SQLite. This
-  is configured via the `:collate` option.
+  is configured via the `:collation` option.
 
   So instead of:
 
@@ -155,7 +155,7 @@ defmodule Ecto.Adapters.SQLite3 do
 
   You would do:
 
-      add :email, :string, collate: :nocase
+      add :email, :string, collation: :nocase
 
   ### Check constraints
 

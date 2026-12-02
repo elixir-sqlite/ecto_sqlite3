@@ -40,6 +40,30 @@ defmodule Ecto.Adapters.SQLite3.Connection.MigrationTest do
            ]
   end
 
+  test "create table with collation" do
+    create =
+      {:create, table(:accounts),
+       [
+         {:add, :email, :string, [collation: :nocase]}
+       ]}
+
+    assert execute_ddl(create) == [
+             ~s|CREATE TABLE "accounts" ("email" TEXT COLLATE NOCASE)|
+           ]
+  end
+
+  test "create table still accepts the old collate option" do
+    create =
+      {:create, table(:accounts),
+       [
+         {:add, :email, :string, [collate: :nocase]}
+       ]}
+
+    assert execute_ddl(create) == [
+             ~s|CREATE TABLE "accounts" ("email" TEXT COLLATE NOCASE)|
+           ]
+  end
+
   test "create table with prefix" do
     create =
       {:create, table(:posts, prefix: :foo),
